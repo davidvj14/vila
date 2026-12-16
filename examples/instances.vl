@@ -1,0 +1,80 @@
+-- Instancing and blending: 256 cubes in one draw call, each with its own
+-- transform and colour (see shaders/instanced.wgsl), under a sheet of
+-- translucent glass.
+
+data LitVertex = LitVertex { position :: Vec3, normal :: Vec3 }
+
+-- What each copy of the cube gets. A Mat4 is fine here: it goes to the
+-- shader as four vec4 columns.
+data Instance = Instance { transform :: Mat4, tint :: Vec4 }
+
+data ColorVertex = ColorVertex { position :: Vec3, color :: Vec4 }
+
+-- ---- a unit cube with normals: one quad per face --------------------------
+
+-- `u` and `v` span the face, with u × v = n so it's counter-clockwise from outside.
+face :: (Vec3, Vec3, Vec3) -> [LitVertex]
+face (n, u, v) =
+  [ corner (0 - 1) (0 - 1), corner 1 (0 - 1), corner 1 1, corner (0 - 1) 1 ]
+  where
+    corner a b = LitVertex (n * 0.5 + u * (0.5 * a) + v * (0.5 * b)) n
+
+x = vec3 1 0 0
+y = vec3 0 1 0
+z = vec3 0 0 1
+
+faces = [(x, y, z), (x * (0 - 1), z, y), (y, z, x), (y * (0 - 1), x, z), (z, x, y), (z * (0 - 1), y, x)]
+
+cube = mesh TriangleList
+  (concatMap face faces)
+  (map toU32 (concatMap (\k -> map (\i -> 4 * k + i) [0, 1, 2, 0, 2, 3]) (range 0 6)))
+
+-- ---- the grid ---------------------------------------------------------------
+
+n = 16
+
+cells = concatMap (\i -> map (\j -> (i, j)) (range 0 n)) (range 0 n)
+
+instanceAt :: F32 -> (I32, I32) -> Instance
+instanceAt t (i, j) = Instance
+  { transform = translate (vec3 px py pz) * rotateY (t + 0.3 * px) * scale (vec3 0.32 0.32 0.32)
+  , tint = vec4 (wave (0.9 * px + t)) (wave (0.9 * pz + 2)) (wave (0.5 * (px - pz) + 4)) 1
+  }
+  where
+    -- 0..1, squared: the shader works in linear colour.
+    wave a = let s = 0.5 + 0.5 * sin a in s * s
+    half = 0.5 * toF32 (n - 1)
+    px = 0.45 * (toF32 i - half)
+    pz = 0.45 * (toF32 j - half)
+    py = 0.35 * sin (2 * t + 0.8 * (px + pz))
+
+-- ---- glass ------------------------------------------------------------------
+
+glassColor = vec4 0.55 0.8 1 0.35
+
+glass = Model
+  { geometry = mesh TriangleList
+      [ ColorVertex (vec3 (-4) 0 (-4)) glassColor
+      , ColorVertex (vec3   4  0 (-4)) glassColor
+      , ColorVertex (vec3   4  0   4 ) glassColor
+      , ColorVertex (vec3 (-4) 0   4 ) glassColor
+      ]
+      [0, 2, 1, 0, 3, 2]
+  , transform = translate (vec3 0 0.1 0)
+  , material = VertexColor
+  }
+
+cam = Camera
+  { eye = vec3 5 4.5 7
+  , center = vec3 0 (-0.3) 0
+  , up = vec3 0 1 0
+  , perspective = Perspective { fovy = 0.7, zNear = 0.1, zFar = 100 }
+  }
+
+scene frame = cubes : map (withBlend AlphaBlend) (draw frame cam [glass])
+  where
+    vp = viewProjection frame.aspect cam
+    material = Custom (shader "shaders/instanced.wgsl") noUniforms []
+    cubes = withCulling CullBack
+      $ instanced (map (instanceAt frame.time) cells)
+      $ drawMesh material vp identity cube

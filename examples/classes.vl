@@ -1,0 +1,97 @@
+-- Type classes: anything `Drawable` can be turned into a model by the
+-- same code, and a list of drawables is drawable too (merged into one mesh).
+
+data ColorVertex = ColorVertex { position :: Vec3, color :: Vec4 }
+
+class Drawable a where
+  vertices :: a -> [ColorVertex]
+  triangles :: a -> [U32]
+  placement :: a -> Mat4
+  placement _ = identity
+
+toModel :: Drawable a => a -> Model ColorVertex
+toModel s = Model
+  { geometry = mesh TriangleList (vertices s) (triangles s)
+  , transform = placement s
+  , material = VertexColor
+  }
+
+-- Darker underneath, lighter on top.
+shade :: Vec4 -> Vec3 -> Vec4
+shade c p = vec4 (c.x * k) (c.y * k) (c.z * k) 1
+  where k = 0.65 + 0.25 * p.y + 0.1 * p.x
+
+-- ---- boxes ------------------------------------------------------------------
+
+data Box = Box { centre :: Vec3, side :: F32, boxColor :: Vec4 }
+
+corners =
+  [ vec3 (-1) (-1) (-1), vec3 1 (-1) (-1), vec3 1 1 (-1), vec3 (-1) 1 (-1)
+  , vec3 (-1) (-1) 1,    vec3 1 (-1) 1,    vec3 1 1 1,    vec3 (-1) 1 1 ]
+
+instance Drawable Box where
+  vertices b = map (\c -> ColorVertex (b.centre + c * (0.5 * b.side)) (shade b.boxColor c)) corners
+  triangles _ =
+    [ 0, 1, 2, 0, 2, 3,  4, 5, 6, 4, 6, 7,  0, 1, 5, 0, 5, 4
+    , 2, 3, 7, 2, 7, 6,  1, 2, 6, 1, 6, 5,  0, 3, 7, 0, 7, 4 ]
+
+-- ---- pyramids -----------------------------------------------------------------
+
+data Pyramid = Pyramid { at :: Vec3, height :: F32, turn :: F32, pyramidColor :: Vec4 }
+
+instance Drawable Pyramid where
+  vertices p = map (\c -> ColorVertex c (shade p.pyramidColor c))
+    [ vec3 (-1) 0 (-1), vec3 1 0 (-1), vec3 1 0 1, vec3 (-1) 0 1, vec3 0 p.height 0 ]
+  triangles _ = [0, 1, 2, 0, 2, 3, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]
+  -- Pyramids override the default placement.
+  placement p = translate p.at * rotateY p.turn
+
+-- ---- many drawables are one drawable ------------------------------------
+
+instance Drawable a => Drawable [a] where
+  vertices xs = concatMap vertices xs
+  triangles xs = go 0 xs
+    where
+      go _ [] = []
+      go n (s : rest) = map (\i -> i + n) (triangles s) ++ go (n + toU32 (length (vertices s))) rest
+
+-- ---- a superclass ---------------------------------------------------------
+
+-- Anything `Spinning` is `Drawable` too, so `spun` can use `toModel` while
+-- asking only for `Spinning`.
+class Drawable a => Spinning a where
+  rate :: a -> F32
+
+instance Drawable a => Spinning [a] where
+  rate _ = 0.3
+
+spun :: Spinning a => F32 -> a -> Model ColorVertex
+spun t x = Model { geometry = m.geometry, transform = rotateY (0 - rate x * t) * m.transform, material = m.material }
+  where m = toModel x
+
+-- ---- the scene ----------------------------------------------------------------
+
+ring :: F32 -> [Box]
+ring t = map box (range 0 16)
+  where
+    box k = Box
+      { centre = vec3 (3 * cos a) (0.4 * sin (2 * t + a * 3)) (3 * sin a)
+      , side = 0.45
+      , boxColor = vec4 (0.5 + 0.5 * cos a) 0.55 (0.5 + 0.5 * sin a) 1
+      }
+      where a = 0.3927 * toF32 k
+
+pyramids :: F32 -> [Pyramid]
+pyramids t =
+  [ Pyramid { at = vec3 0 (-0.6) 0, height = 2.2, turn = t, pyramidColor = vec4 0.95 0.75 0.3 1 }
+  , Pyramid { at = vec3 0 1.6 0, height = -1, turn = 0 - t, pyramidColor = vec4 0.4 0.7 1 1 }
+  ]
+
+cam = Camera
+  { eye = vec3 0 3.5 7.5
+  , center = vec3 0 0.3 0
+  , up = vec3 0 1 0
+  , perspective = Perspective { fovy = 0.8, zNear = 0.1, zFar = 100 }
+  }
+
+scene frame = draw frame cam (spun frame.time (ring frame.time) : map toModel (pyramids frame.time))

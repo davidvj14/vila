@@ -1,0 +1,4 @@
+/target
+/web/dist
+/snapshot*.png
+.DS_Store

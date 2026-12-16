@@ -1,0 +1,308 @@
+-- The prelude: loaded before your program.
+-- `primitive` declarations are implemented in Rust (src/lang/prims.rs);
+-- everything else is ordinary code in the language itself.
+
+data Bool = False | True
+
+otherwise :: Bool
+otherwise = True
+
+not :: Bool -> Bool
+not True = False
+not False = True
+
+-- Math
+primitive vec2 :: F32 -> F32 -> Vec2
+primitive vec3 :: F32 -> F32 -> F32 -> Vec3
+primitive vec4 :: F32 -> F32 -> F32 -> F32 -> Vec4
+primitive sin :: F32 -> F32
+primitive cos :: F32 -> F32
+primitive tan :: F32 -> F32
+primitive sqrt :: F32 -> F32
+primitive abs :: F32 -> F32
+primitive min :: F32 -> F32 -> F32
+primitive max :: F32 -> F32 -> F32
+primitive floor :: F32 -> I32
+primitive mod :: I32 -> I32 -> I32
+primitive pi :: F32
+primitive toF32 :: I32 -> F32
+primitive toU32 :: I32 -> U32
+primitive dot :: Vec3 -> Vec3 -> F32
+primitive cross :: Vec3 -> Vec3 -> Vec3
+primitive normalize :: Vec3 -> Vec3
+
+-- Matrices
+primitive identity :: Mat4
+primitive translate :: Vec3 -> Mat4
+primitive scale :: Vec3 -> Mat4
+primitive rotateX :: F32 -> Mat4
+primitive rotateY :: F32 -> Mat4
+primitive rotateZ :: F32 -> Mat4
+primitive lookAt :: Vec3 -> Vec3 -> Vec3 -> Mat4
+primitive perspectiveMat :: F32 -> F32 -> F32 -> F32 -> Mat4
+
+-- Lists. The primitives are in Rust for speed; the rest show how you'd
+-- write them yourself.
+primitive map :: (a -> b) -> [a] -> [b]
+primitive zipWith :: (a -> b -> c) -> [a] -> [b] -> [c]
+primitive filter :: (a -> Bool) -> [a] -> [a]
+primitive foldl :: (b -> a -> b) -> b -> [a] -> b
+primitive concat :: [[a]] -> [a]
+primitive reverse :: [a] -> [a]
+primitive take :: I32 -> [a] -> [a]
+primitive drop :: I32 -> [a] -> [a]
+primitive range :: I32 -> I32 -> [I32]
+primitive length :: [a] -> I32
+
+-- Strings and debugging
+primitive show :: a -> String
+-- `trace msg x` is `x`, and shows `msg` in the console (for the current frame).
+primitive trace :: String -> a -> a
+
+-- `showFixed 2 3.14159` is "3.14".
+primitive showFixed :: I32 -> F32 -> String
+
+-- Characters. A `String` isn't a list, but `chars` and `fromChars` convert.
+primitive chars :: String -> [Char]
+primitive fromChars :: [Char] -> String
+-- The character's code (Unicode), and back.
+primitive ord :: Char -> I32
+primitive chr :: I32 -> Char
+
+isDigit :: Char -> Bool
+isDigit c = c >= '0' && c <= '9'
+
+isUpper :: Char -> Bool
+isUpper c = c >= 'A' && c <= 'Z'
+
+isLower :: Char -> Bool
+isLower c = c >= 'a' && c <= 'z'
+
+isAlpha :: Char -> Bool
+isAlpha c = isUpper c || isLower c
+
+isSpace :: Char -> Bool
+isSpace c = c == ' ' || c == '\n' || c == '\t'
+
+toUpper :: Char -> Char
+toUpper c = if isLower c then chr (ord c - 32) else c
+
+toLower :: Char -> Char
+toLower c = if isUpper c then chr (ord c + 32) else c
+
+-- Split at runs of spaces: `words "a  b"` is `["a", "b"]`.
+words :: String -> [String]
+words s = map fromChars (splitOn isSpace (chars s))
+
+-- Split at newlines (empty lines kept).
+lines :: String -> [String]
+lines s = map fromChars (splitKeep (\c -> c == '\n') (chars s))
+
+-- The pieces between the elements that satisfy `p`, without empty ones.
+splitOn :: (a -> Bool) -> [a] -> [[a]]
+splitOn p xs = filter (\w -> not (null w)) (splitKeep p xs)
+
+-- The pieces between the elements that satisfy `p`, empty ones included.
+splitKeep :: (a -> Bool) -> [a] -> [[a]]
+splitKeep p xs =
+  let step x acc = case acc of
+        (cur : rest) -> if p x then [] : cur : rest else (x : cur) : rest
+        [] -> [[x]]
+  in foldr step [[]] xs
+
+-- An integer from its digits (with an optional leading `-`); 0 if there are none.
+readI32 :: String -> I32
+readI32 s = case chars s of
+  ('-' : ds) -> 0 - digits ds
+  ds -> digits ds
+
+digits :: [Char] -> I32
+digits ds = foldl (\n d -> n * 10 + (ord d - ord '0')) 0 (filter isDigit ds)
+
+-- `join ", " ["a", "b"]` is "a, b".
+primitive join :: String -> [String] -> String
+
+-- Tuples
+fst :: (a, b) -> a
+fst (x, _) = x
+
+snd :: (a, b) -> b
+snd (_, y) = y
+
+zip :: [a] -> [b] -> [(a, b)]
+zip xs ys = zipWith (,) xs ys
+
+-- Each element with its position: `[(0, x0), (1, x1), ...]`.
+indexed :: [a] -> [(I32, a)]
+indexed xs = zip (range 0 (length xs)) xs
+
+concatMap :: (a -> [b]) -> [a] -> [b]
+concatMap f xs = concat (map f xs)
+
+primitive foldr :: (a -> b -> b) -> b -> [a] -> b
+
+null :: [a] -> Bool
+null [] = True
+null _ = False
+
+any :: (a -> Bool) -> [a] -> Bool
+any p xs = foldr (\x rest -> p x || rest) False xs
+
+all :: (a -> Bool) -> [a] -> Bool
+all p xs = foldr (\x rest -> p x && rest) True xs
+
+sum :: [F32] -> F32
+sum xs = foldl (+) 0 xs
+
+-- GPU resources. `Image`, `Shader`, `Uniforms`, `Mesh v` and `DrawCall` are
+-- opaque: you only get them from these functions.
+data Topology = PointList | LineList | LineStrip | TriangleList | TriangleStrip
+
+-- `Custom` runs your own WGSL file. Its uniforms come from a record (see
+-- `uniforms`), its images are bound in order.
+-- `Shaded` lights flat colours; its vertices are { position, normal, color }
+-- (`solidMesh` makes them).
+data Material = VertexColor | Shaded | Textured Image | Custom Shader Uniforms [Image]
+
+data Cull = CullNone | CullBack | CullFront
+
+data Blend = Opaque | AlphaBlend | Additive
+
+primitive image :: String -> Image
+-- `renderTexture width height clearColour draws`: an image the program draws
+-- itself (every frame), usable wherever a file image is.
+primitive renderTexture :: I32 -> I32 -> Vec4 -> [DrawCall] -> Image
+primitive shader :: String -> Shader
+primitive uniforms :: u -> Uniforms
+primitive noUniforms :: Uniforms
+primitive mesh :: Topology -> [v] -> [U32] -> Mesh v
+-- material, view-projection, model, mesh
+primitive drawMesh :: Material -> Mat4 -> Mat4 -> Mesh v -> DrawCall
+primitive withCulling :: Cull -> DrawCall -> DrawCall
+primitive withBlend :: Blend -> DrawCall -> DrawCall
+-- Draw the mesh once per record; a custom shader reads the record's fields
+-- at the locations after the vertex fields.
+primitive instanced :: [i] -> DrawCall -> DrawCall
+
+-- Cameras and models are plain data.
+data Perspective = Perspective { fovy :: F32, zNear :: F32, zFar :: F32 }
+
+data Camera = Camera
+  { eye :: Vec3
+  , center :: Vec3
+  , up :: Vec3
+  , perspective :: Perspective
+  }
+
+data Model v = Model { geometry :: Mesh v, transform :: Mat4, material :: Material }
+
+-- What the runtime passes to `scene` every frame.
+data Frame = Frame { time :: F32, aspect :: F32 }
+
+viewProjection :: F32 -> Camera -> Mat4
+viewProjection aspect cam =
+  let p = cam.perspective
+  in perspectiveMat p.fovy aspect p.zNear p.zFar * lookAt cam.eye cam.center cam.up
+
+-- Draw models into a texture of their own: like `draw`, at the texture's aspect ratio.
+renderView :: I32 -> I32 -> Vec4 -> Camera -> [Model v] -> Image
+renderView w h clear cam models =
+  let vp = viewProjection (toF32 w / toF32 h) cam
+  in renderTexture w h clear (map (\m -> drawMesh m.material vp m.transform m.geometry) models)
+
+draw :: Frame -> Camera -> [Model v] -> [DrawCall]
+draw frame cam models =
+  let vp = viewProjection frame.aspect cam
+  in map (\m -> drawMesh m.material vp m.transform m.geometry) models
+
+-- CAD. A `Solid` is a 3D part and a `Sketch` a 2D profile. These functions
+-- only describe the part; the geometry kernel (Manifold) builds it on a
+-- thread of its own, so typing never waits for it. Define `part :: Solid` to
+-- see it. Sizes are in your unit of choice (usually millimetres); CAD angles
+-- are in degrees. Primitives are centred on the origin, Z is up.
+primitive cube :: Vec3 -> Solid
+primitive sphere :: F32 -> Solid
+-- `cylinder radius height`, along Z.
+primitive cylinder :: F32 -> F32 -> Solid
+-- `cone bottomRadius topRadius height`.
+primitive cone :: F32 -> F32 -> F32 -> Solid
+-- `extrude height sketch`: from z = 0 up.
+primitive extrude :: F32 -> Sketch -> Solid
+-- `extrudeTwist degrees height sketch`: the top turned by `degrees`.
+primitive extrudeTwist :: F32 -> F32 -> Sketch -> Solid
+-- `revolve degrees sketch`: the sketch's X is the radius, its Y becomes Z.
+primitive revolve :: F32 -> Sketch -> Solid
+-- The smallest convex solid around all of these.
+primitive hull :: [Solid] -> Solid
+primitive moved :: Vec3 -> Solid -> Solid
+-- Degrees about X, then Y, then Z.
+primitive rotated :: Vec3 -> Solid -> Solid
+primitive scaled :: Vec3 -> Solid -> Solid
+-- Reflected across the plane through the origin with this normal.
+primitive mirrored :: Vec3 -> Solid -> Solid
+primitive transformed :: Mat4 -> Solid -> Solid
+-- Curves inside use this many segments per full circle (the default
+-- depends on the radius).
+primitive withSegments :: I32 -> Solid -> Solid
+-- Painted one colour (linear RGBA, like vertex colours). Faces keep their
+-- colour through booleans: the walls a coloured cutter leaves are its colour.
+primitive colored :: Vec4 -> Solid -> Solid
+-- `rounded r`: every outside edge rounded with radius `r`, and `filleted r`:
+-- every inside corner filled with a fillet of radius `r`. They work on the
+-- whole solid (the kernel has no edges to pick), so details thinner than
+-- 2r go too. They're the slowest operations here: a part may take a
+-- second or two.
+primitive rounded :: F32 -> Solid -> Solid
+primitive filleted :: F32 -> Solid -> Solid
+
+primitive solidUnion :: [Solid] -> Solid
+primitive solidDifference :: Solid -> Solid -> Solid
+primitive solidIntersection :: [Solid] -> Solid
+
+-- These three build the geometry right away, on the interpreter's thread.
+primitive volume :: Solid -> F32
+data Bounds = Bounds { lower :: Vec3, upper :: Vec3 }
+primitive bounds :: Solid -> Bounds
+-- A solid as a mesh for `scene`, flat-shaded in one colour (for `Shaded`).
+data ShadedVertex = ShadedVertex Vec3 Vec3 Vec4
+primitive solidMesh :: Vec4 -> Solid -> Mesh ShadedVertex
+
+-- An opaque colour.
+rgb :: F32 -> F32 -> F32 -> Vec4
+rgb r g b = vec4 r g b 1
+
+-- Sketches: in the XY plane, centred on the origin.
+primitive polygon :: [Vec2] -> Sketch
+primitive circle :: F32 -> Sketch
+primitive rect :: Vec2 -> Sketch
+-- Grown by a distance (shrunk if negative), with rounded corners.
+primitive offset :: F32 -> Sketch -> Sketch
+primitive moved2 :: Vec2 -> Sketch -> Sketch
+primitive rotated2 :: F32 -> Sketch -> Sketch
+primitive sketchUnion :: [Sketch] -> Sketch
+primitive sketchDifference :: Sketch -> Sketch -> Sketch
+primitive sketchIntersection :: [Sketch] -> Sketch
+
+-- Booleans work the same on solids and sketches.
+class Csg a where
+  union :: a -> a -> a
+  -- The first minus the second.
+  difference :: a -> a -> a
+  intersection :: a -> a -> a
+  unions :: [a] -> a
+
+instance Csg Solid where
+  union a b = solidUnion [a, b]
+  difference a b = solidDifference a b
+  intersection a b = solidIntersection [a, b]
+  unions xs = solidUnion xs
+
+instance Csg Sketch where
+  union a b = sketchUnion [a, b]
+  difference a b = sketchDifference a b
+  intersection a b = sketchIntersection [a, b]
+  unions xs = sketchUnion xs
+
+-- `minus base cutters`: the base with every cutter taken away.
+minus :: Csg a => a -> [a] -> a
+minus base cutters = difference base (unions cutters)

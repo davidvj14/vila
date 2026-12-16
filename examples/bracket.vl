@@ -1,0 +1,39 @@
+-- A mounting bracket: a CAD part. `part` is what the viewer shows.
+-- Drag to orbit, right-drag to pan, scroll to zoom; Export STL saves it.
+-- Sizes in millimetres; edit any number and only what it affects rebuilds.
+
+thickness :: F32
+thickness = 4
+
+width :: F32
+width = 40
+
+holeRadius :: F32
+holeRadius = 2.6
+
+-- A plate lying on the ground, `w` by `d`, with rounded corners.
+plate :: F32 -> F32 -> Solid
+plate w d = extrude thickness (offset 3 (rect (vec2 (w - 6) (d - 6))))
+
+-- Holes through a plate, at these points.
+holes :: [Vec2] -> [Solid]
+holes ps = map (\p -> moved (vec3 p.x p.y 0) (cylinder holeRadius 40)) ps
+
+base :: Solid
+base = minus (plate width 50) (holes [vec2 (-12) (-15), vec2 12 (-15)])
+
+-- The upright: a plate stood up at the back, with a slot.
+upright :: Solid
+upright =
+  let slot = hull [moved (vec3 (-8) 0 0) (cylinder holeRadius 40), moved (vec3 8 0 0) (cylinder holeRadius 40)]
+      wall = minus (plate width 36) [moved (vec3 0 4 0) slot]
+  in moved (vec3 0 25 18) (rotated (vec3 90 0 0) wall)
+
+-- A triangular rib on each side, so it doesn't bend.
+rib :: F32 -> Solid
+rib x =
+  let profile = polygon [vec2 0 0, vec2 26 0, vec2 0 26]
+  in moved (vec3 (x + thickness / 2) 21 thickness) (rotated (vec3 90 0 (-90)) (extrude thickness profile))
+
+part :: Solid
+part = unions [base, upright, rib (-width / 2 + 2), rib (width / 2 - 2 - thickness)]

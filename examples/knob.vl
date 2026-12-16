@@ -1,0 +1,31 @@
+-- A control knob: revolved body, a grip of rounded ribs, a coloured
+-- indicator and a D-shaped shaft hole. Try the viewer's measuring: click two
+-- corners of the shaft hole. Export → 3MF keeps the colours.
+
+radius :: F32
+radius = 15
+
+height :: F32
+height = 16
+
+-- The body's profile, revolved around Z: a skirt, then a taper to the top.
+body :: Solid
+body = revolve 360 (polygon [vec2 0 0, vec2 radius 0, vec2 radius 4, vec2 (radius - 2) height, vec2 0 height])
+
+-- Ribs around the side, for grip: thin boxes, rounded so they're kind to fingers.
+rib :: F32 -> Solid
+rib a = rotated (vec3 0 0 a) (moved (vec3 (radius - 1) 0 (height / 2 + 1)) (cube (vec3 3 2 (height - 6))))
+
+grip :: Solid
+grip = unions (map (\i -> rib (toF32 i * 20)) (range 0 18))
+
+-- A red dot on top shows where the knob points.
+indicator :: Solid
+indicator = colored (rgb 0.8 0.05 0.03) (moved (vec3 (radius - 6) 0 (height - 1)) (cylinder 1.5 4))
+
+-- A 6 mm shaft with a flat: a circle minus a slice.
+shaft :: Solid
+shaft = moved (vec3 0 0 (-1)) (extrude 12 (difference (circle 3) (moved2 (vec2 0 4.5) (rect (vec2 8 3)))))
+
+part :: Solid
+part = minus (union (rounded 0.6 (union body grip)) indicator) [shaft]

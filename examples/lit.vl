@@ -1,0 +1,75 @@
+-- Lighting with a material of your own: shaders/lit.wgsl.
+-- Edit the shader in another editor and save it: the scene reloads it.
+
+data LitVertex = LitVertex { position :: Vec3, normal :: Vec3 }
+
+-- Must match `struct Light` in the shader, field by field.
+data Light = Light { color :: Vec4, toLight :: Vec3, ambient :: F32 }
+
+-- ---- a UV sphere, built here rather than loaded --------------------------
+
+rings = 24
+segments = 48
+
+spherePoint i j = vec3 (sin theta * cos phi) (cos theta) (sin theta * sin phi)
+  where
+    theta = pi * toF32 i / toF32 rings
+    phi   = 2 * pi * toF32 j / toF32 segments
+
+sphereVertices = concat (map row (range 0 (rings + 1)))
+  where
+    row i = map (\j -> let p = spherePoint i j in LitVertex p p) (range 0 (segments + 1))
+
+-- Two triangles per quad of the grid, counter-clockwise seen from outside.
+quad i j = [a, a + 1, b, a + 1, b + 1, b]
+  where
+    a = i * (segments + 1) + j
+    b = a + segments + 1
+
+sphereIndices = map toU32 (concat (concat (map (\i -> map (quad i) (range 0 segments)) (range 0 rings))))
+
+sphere = mesh TriangleList sphereVertices sphereIndices
+
+ground = mesh TriangleList
+  [ LitVertex (vec3 (-1) 0 (-1)) up
+  , LitVertex (vec3   1  0 (-1)) up
+  , LitVertex (vec3   1  0   1 ) up
+  , LitVertex (vec3 (-1) 0   1 ) up
+  ]
+  [0, 2, 1, 0, 3, 2]
+  where up = vec3 0 1 0
+
+-- ---- the scene ------------------------------------------------------------
+
+colorOf :: I32 -> Vec4
+colorOf i = case mod i 3 of
+  0 -> vec4 0.85 0.25 0.2 1
+  1 -> vec4 0.25 0.7 0.35 1
+  _ -> vec4 0.3 0.4 0.9 1
+
+-- Height of a bouncing ball: |sin t|, by guards.
+bounce t
+  | s > 0     = s
+  | otherwise = 0 - s
+  where s = sin t
+
+cam = Camera
+  { eye = vec3 0 3 7
+  , center = vec3 0 0.5 0
+  , up = vec3 0 1 0
+  , perspective = Perspective { fovy = 0.7, zNear = 0.1, zFar = 100 }
+  }
+
+scene frame = map (withCulling CullBack) (draw frame cam (stage : balls))
+  where
+    t = frame.time
+    lit c = Custom (shader "shaders/lit.wgsl") (uniforms (Light c sun 0.2)) []
+    sun = normalize (vec3 (cos (0.6 * t)) 1.5 (sin (0.6 * t)))
+    stage = Model { geometry = ground, transform = scale (vec3 5 1 5), material = lit (vec4 0.55 0.55 0.6 1) }
+    balls = map ball (range 0 5)
+    ball i = Model
+      { geometry = sphere
+      , transform = translate (vec3 x (0.45 + 1.2 * bounce (2 * t + x)) 0) * scale (vec3 0.45 0.45 0.45)
+      , material = lit (colorOf i)
+      }
+      where x = 1.1 * (toF32 i - 2)

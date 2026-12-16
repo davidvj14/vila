@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vila: live coding for graphics and CAD</title>
+  <meta name="description" content="A small Haskell-style language for live-coding GPU scenes and CAD parts, in the browser.">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1f; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #loading {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 0.4em;
+      color: #b8bcc8; font: 15px/1.5 system-ui, sans-serif; text-align: center; padding: 2em;
+    }
+    #loading p { margin: 0; max-width: 34em; }
+    #loading .hint { color: #7d8290; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <canvas id="app"></canvas>
+  <div id="loading">
+    <p>Loading vila…</p>
+    <p class="hint">A live-coding language for GPU scenes and CAD parts. It runs entirely in your browser.</p>
+  </div>
+  <script type="module">
+    import init from "./vila.js";
+    init().catch((e) => {
+      // `main` starts the app; this only fails if the module itself can't load.
+      if (String(e).includes("Using exceptions for control flow")) return;
+      document.getElementById("loading").innerHTML =
+        "<p>The demo couldn't load: " + e + "</p>" +
+        "<p class='hint'>It needs WebAssembly and WebGPU or WebGL 2: a recent Chrome, Edge, Safari or Firefox.</p>";
+    });
+  </script>
+</body>
+</html>

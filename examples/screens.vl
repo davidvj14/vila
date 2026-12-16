@@ -1,0 +1,67 @@
+-- Render-to-texture: a spinning cube is drawn into a texture, that texture
+-- covers a second cube drawn into another texture, and that one is the
+-- picture on the screens below. Three passes, each frame, in dependency order.
+
+data ColorVertex = ColorVertex { position :: Vec3, color :: Vec4 }
+data UvVertex = UvVertex { position :: Vec3, uv :: Vec2 }
+
+-- ---- geometry ---------------------------------------------------------------
+
+-- `u` and `v` span the face, with u × v = n so it's counter-clockwise from outside.
+faces = [(vec3 1 0 0, vec3 0 1 0, vec3 0 0 1), (vec3 (-1) 0 0, vec3 0 0 1, vec3 0 1 0),
+         (vec3 0 1 0, vec3 0 0 1, vec3 1 0 0), (vec3 0 (-1) 0, vec3 1 0 0, vec3 0 0 1),
+         (vec3 0 0 1, vec3 1 0 0, vec3 0 1 0), (vec3 0 0 (-1), vec3 0 1 0, vec3 1 0 0)]
+
+corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+
+at :: (Vec3, Vec3, Vec3) -> (F32, F32) -> Vec3
+at (n, u, v) (a, b) = n * 0.5 + u * (0.5 * a) + v * (0.5 * b)
+
+quadIndices = map toU32 (concatMap (\k -> map (\i -> 4 * k + i) [0, 1, 2, 0, 2, 3]) (range 0 6))
+
+colorCube = mesh TriangleList
+  (concatMap (\f -> map (\c -> ColorVertex (at f c) (shade f)) corners) faces)
+  quadIndices
+
+shade :: (Vec3, Vec3, Vec3) -> Vec4
+shade (n, _, _) = vec4 (0.55 + 0.45 * n.x) (0.55 + 0.45 * n.y) (0.55 + 0.45 * n.z) 1
+
+uvCube = mesh TriangleList
+  (concatMap (\f -> map (\(a, b) -> UvVertex (at f (a, b)) (vec2 (0.5 + 0.5 * a) (0.5 - 0.5 * b))) corners) faces)
+  quadIndices
+
+-- ---- the passes -------------------------------------------------------------
+
+spin t = rotateY t * rotateX (0.6 * t)
+
+closeUp = Camera
+  { eye = vec3 0 0.8 2.6
+  , center = vec3 0 0 0
+  , up = vec3 0 1 0
+  , perspective = Perspective { fovy = 0.8, zNear = 0.1, zFar = 50 }
+  }
+
+inner t = renderView 256 256 (vec4 0.9 0.45 0.15 1) closeUp
+  [Model { geometry = colorCube, transform = spin t, material = VertexColor }]
+
+middle t = renderView 512 512 (vec4 0.08 0.1 0.16 1) closeUp
+  [Model { geometry = uvCube, transform = spin (0.5 * t), material = Textured (inner t) }]
+
+-- ---- the screen -------------------------------------------------------------
+
+screen :: Image -> F32 -> Model UvVertex
+screen picture x = Model
+  { geometry = uvCube
+  , transform = translate (vec3 x 0 0) * rotateY (0.4 * x) * scale (vec3 1.6 1.6 0.05)
+  , material = Textured picture
+  }
+
+cam = Camera
+  { eye = vec3 0 0.6 4.5
+  , center = vec3 0 0 0
+  , up = vec3 0 1 0
+  , perspective = Perspective { fovy = 0.8, zNear = 0.1, zFar = 50 }
+  }
+
+scene frame = draw frame cam (map (screen picture) [-1.9, 0, 1.9])
+  where picture = middle frame.time

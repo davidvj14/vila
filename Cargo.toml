@@ -1,0 +1,46 @@
+[package]
+name = "vila"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.38"
+glam = "0.30"
+image = { version = "0.25", default-features = false, features = ["png"] }
+bytemuck = "1"
+pollster = "1"
+naga = { version = "30", features = ["wgsl-in"] }
+rfd = "0.15"
+web-time = "1"
+manifold-rust = "0.19"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+stacker = "0.1"          # grow the stack for deep recursion in user programs
+manifold-rust = { version = "0.19", features = ["parallel"] }   # booleans on all cores
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"   # must match the wasm-bindgen CLI the build script uses
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlAnchorElement",
+    "Blob", "BlobPropertyBag", "Url", "Storage", "Location", "UrlSearchParams",
+    "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent",
+] }
+log = "0.4"
+console_error_panic_hook = "0.1"
+
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1
+opt-level = 3
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[dev-dependencies]
+egui_kittest = "0.38.1"
